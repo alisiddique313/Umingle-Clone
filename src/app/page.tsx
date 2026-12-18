@@ -25,7 +25,7 @@ export default function Home() {
             <a href="#about">About us</a>
           </div>
           <div className="nav-actions">
-            <a className="btn btn-ghost" href="/login">Log in</a>
+            
             <a className="btn btn-primary" href="#start">Start chatting <ArrowRight size={15}/></a>
           </div>
         </nav>
