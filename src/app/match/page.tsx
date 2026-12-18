@@ -15,6 +15,7 @@ export default function MatchPage() {
   const socket = useRef<WebSocket | null>(null);
   const peer = useRef<RTCPeerConnection | null>(null);
   const localStream = useRef<MediaStream | null>(null);
+  const pendingIce = useRef<RTCIceCandidateInit[]>([]);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [micOn, setMicOn] = useState(false);
@@ -39,19 +40,13 @@ export default function MatchPage() {
     setRemoteStream(null);
     if (remoteVideo.current) remoteVideo.current.srcObject = null;
     setConnected(false);
+    pendingIce.current = [];
   }, []);
 
   const setupPeer = useCallback(async (initiator: boolean) => {
     closePeer();
     const pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        ...(process.env.NEXT_PUBLIC_TURN_URL ? [{
-          urls: process.env.NEXT_PUBLIC_TURN_URL,
-          username: process.env.NEXT_PUBLIC_TURN_USERNAME || "",
-          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || "",
-        }] : []),
-      ],
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
     });
     peer.current = pc;
     const stream = localStream.current;
@@ -68,7 +63,7 @@ export default function MatchPage() {
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") { setConnected(true); setStatus("You're connected. Say hello!"); }
-      if (["failed", "disconnected"].includes(pc.connectionState)) setStatus("Connection interrupted. Try Next to find someone else.");
+      if (["failed", "disconnected"].includes(pc.connectionState)) { setConnected(false); setStatus("Connection interrupted. Try Next to find someone else."); }
     };
     if (initiator) {
       const offer = await pc.createOffer();
@@ -93,13 +88,16 @@ export default function MatchPage() {
       if (!pc || !signal) return;
       if (signal.type === "offer" && signal.description) {
         await pc.setRemoteDescription(signal.description);
+        for (const candidate of pendingIce.current.splice(0)) { try { await pc.addIceCandidate(candidate); } catch { /* ignore stale candidates */ } }
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         send({ type: "signal", data: { type: "answer", description: pc.localDescription } });
       } else if (signal.type === "answer" && signal.description) {
         await pc.setRemoteDescription(signal.description);
+        for (const candidate of pendingIce.current.splice(0)) { try { await pc.addIceCandidate(candidate); } catch { /* ignore stale candidates */ } }
       } else if (signal.type === "ice-candidate" && signal.candidate) {
-        try { await pc.addIceCandidate(signal.candidate); } catch { /* stale candidate after a room change */ }
+        if (pc.remoteDescription) { try { await pc.addIceCandidate(signal.candidate); } catch { /* stale candidate after a room change */ } }
+        else pendingIce.current.push(signal.candidate);
       }
     }
     if (data.type === "chat") setMessages(current => [...current, { from: "stranger", text: String(data.text || ""), at: Number(data.sentAt || Date.now()) }]);
@@ -115,6 +113,9 @@ export default function MatchPage() {
     if (socket.current?.readyState === WebSocket.OPEN) return;
     const tokenKey = "umingle.guest-session";
     let token = localStorage.getItem(tokenKey);
+    if (token) {
+      try { const payload = token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"); if (JSON.parse(atob(payload)).exp < Date.now()) token = null; } catch { token = null; }
+    }
     if (!token) {
       const httpBase = SIGNALING_URL.replace("wss://", "https://").replace("ws://", "http://").replace("/ws", "");
       const response = await fetch(httpBase + "/session", { cache: "no-store" });
@@ -168,7 +169,11 @@ export default function MatchPage() {
   const leave = () => {
     send({ type: "leave" });
     closePeer();
-    setStatus("You left. Your camera and microphone remain under your control.");
+    localStream.current?.getTracks().forEach(track => track.stop());
+    localStream.current = null;
+    if (localVideo.current) localVideo.current.srcObject = null;
+    setCameraOn(false); setMicOn(false);
+    setStatus("You left. Camera and microphone are off.");
   };
 
   const toggleCamera = () => {

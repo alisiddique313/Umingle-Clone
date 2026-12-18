@@ -9,6 +9,7 @@ const HOST = process.env.HOST || "0.0.0.0";
 const DATA_DIR = process.env.DATA_DIR || "./data";
 const MODERATOR_API_TOKEN = process.env.MODERATOR_API_TOKEN || "";
 const SESSION_SECRET = process.env.SESSION_SECRET || "local-development-secret-change-before-deploy";
+if (process.env.NODE_ENV === "production" && SESSION_SECRET === "local-development-secret-change-before-deploy") throw new Error("SESSION_SECRET must be set in production.");
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const origins = new Set((process.env.ALLOWED_ORIGINS || "http://localhost:3000").split(",").map(v => v.trim()).filter(Boolean));
 const reportsFile = join(DATA_DIR, "reports.jsonl");
