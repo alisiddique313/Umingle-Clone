@@ -67,7 +67,7 @@ export default function MatchPage() {
       if (event.candidate) send({ type: "signal", data: { type: "ice-candidate", candidate: event.candidate } });
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "connected") setStatus("You're connected. Say hello!");
+      if (pc.connectionState === "connected") { setConnected(true); setStatus("You're connected. Say hello!"); }
       if (["failed", "disconnected"].includes(pc.connectionState)) setStatus("Connection interrupted. Try Next to find someone else.");
     };
     if (initiator) {
@@ -113,8 +113,18 @@ export default function MatchPage() {
   const connectSocket = useCallback(async () => {
     if (!SIGNALING_URL) throw new Error("Set NEXT_PUBLIC_SIGNALING_URL to your deployed signaling WebSocket URL.");
     if (socket.current?.readyState === WebSocket.OPEN) return;
+    const tokenKey = "umingle.guest-session";
+    let token = localStorage.getItem(tokenKey);
+    if (!token) {
+      const httpBase = SIGNALING_URL.replace("wss://", "https://").replace("ws://", "http://").replace("/ws", "");
+      const response = await fetch(httpBase + "/session", { cache: "no-store" });
+      if (!response.ok) throw new Error("Could not create a guest session. Check signaling server origin settings.");
+      const session = await response.json() as { token: string };
+      token = session.token;
+      localStorage.setItem(tokenKey, token);
+    }
     await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket(SIGNALING_URL);
+      const ws = new WebSocket(SIGNALING_URL + "?token=" + encodeURIComponent(token || ""));
       socket.current = ws;
       ws.onmessage = event => { void handleServerMessage(event as MessageEvent<string>); };
       ws.onopen = () => resolve();
@@ -123,22 +133,24 @@ export default function MatchPage() {
     });
   }, [closePeer, handleServerMessage]);
 
-  const enableMedia = async () => {
+  const enableMedia = async (): Promise<boolean> => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
       localStream.current = stream;
       setCameraOn(true); setMicOn(true);
       if (localVideo.current) localVideo.current.srcObject = stream;
       setStatus("Camera and microphone ready. Find someone to start.");
+      return true;
     } catch {
       setStatus("Camera/microphone permission was denied or unavailable. Allow access in your browser and try again.");
+      return false;
     }
   };
 
   const startMatching = async () => {
     setBusy(true);
     try {
-      if (!localStream.current) await enableMedia();
+      if (!localStream.current && !(await enableMedia())) return;
       await connectSocket();
       send({ type: "queue", preferences: { region, language } });
     } catch (error) {
