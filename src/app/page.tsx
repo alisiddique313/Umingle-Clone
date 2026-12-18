@@ -9,10 +9,7 @@ export default function Home() {
   const [language, setLanguage] = useState("Any language");
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  function startMatching() {
-    setShowToast(true);
-    window.setTimeout(() => setShowToast(false), 3200);
-  }
+  function startMatching() { window.location.href = "/match"; }
 
   return (
     <main>
@@ -28,7 +25,7 @@ export default function Home() {
             <a href="#about">About us</a>
           </div>
           <div className="nav-actions">
-            <button className="btn btn-ghost" onClick={() => alert("Sign in will be available when accounts are connected.")}>Log in</button>
+            <a className="btn btn-ghost" href="/login">Log in</a>
             <a className="btn btn-primary" href="#start">Start chatting <ArrowRight size={15}/></a>
           </div>
         </nav>

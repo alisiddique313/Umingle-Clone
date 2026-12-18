@@ -1,0 +1,13 @@
+create extension if not exists pgcrypto;
+create table if not exists public.profiles(id uuid primary key references auth.users(id) on delete cascade,display_name text not null check(char_length(display_name) between 2 and 30),bio text not null default '' check(char_length(bio)<=160),preferred_region text not null default 'Worldwide',preferred_language text not null default 'Any language',age_verified_at timestamptz,created_at timestamptz not null default now(),updated_at timestamptz not null default now());
+create table if not exists public.user_blocks(blocker_id uuid not null references auth.users(id) on delete cascade,blocked_id uuid not null references auth.users(id) on delete cascade,created_at timestamptz not null default now(),primary key(blocker_id,blocked_id),check(blocker_id<>blocked_id));
+create table if not exists public.user_reports(id uuid primary key default gen_random_uuid(),reporter_id uuid not null references auth.users(id) on delete cascade,reported_id uuid references auth.users(id) on delete set null,reason text not null check(reason in('harassment','sexual_content','underage','scam','spam','other')),details text not null default '' check(char_length(details)<=2000),status text not null default 'open' check(status in('open','reviewing','actioned','dismissed')),created_at timestamptz not null default now());
+create table if not exists public.moderation_audit(id bigint generated always as identity primary key,moderator_id uuid not null references auth.users(id),report_id uuid references public.user_reports(id),action text not null,notes text not null default '',created_at timestamptz not null default now());
+alter table public.profiles enable row level security;alter table public.user_blocks enable row level security;alter table public.user_reports enable row level security;alter table public.moderation_audit enable row level security;
+create policy "profiles readable to authenticated users" on public.profiles for select to authenticated using(true);
+create policy "users create own profile" on public.profiles for insert to authenticated with check(auth.uid()=id);
+create policy "users update own profile" on public.profiles for update to authenticated using(auth.uid()=id) with check(auth.uid()=id);
+create policy "users manage own blocks" on public.user_blocks for all to authenticated using(auth.uid()=blocker_id) with check(auth.uid()=blocker_id);
+create policy "users create own reports" on public.user_reports for insert to authenticated with check(auth.uid()=reporter_id);
+create policy "users view own reports" on public.user_reports for select to authenticated using(auth.uid()=reporter_id);
+-- moderation_audit intentionally has no client policy; service role only.
