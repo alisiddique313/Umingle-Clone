@@ -1,42 +1,31 @@
 # Umingle
 
-Safety-first, adults-only random 1:1 video conversation product.
+Safety-first, adults-only random 1:1 video conversation product. Guest-first: no login or signup.
 
-## Included
-- Responsive landing experience and shared navigation.
-- Match room UI with explicit camera/microphone permission, local preview, preferences, text-chat preview, leave and report controls.
-- Account-free guest-first direction: no login or signup wall.
-- Health endpoint showing optional integration configuration without exposing secrets.
-- GitHub Actions typecheck and production build.
-
-## Important status
-This repository does not use Supabase. There is no Supabase project, SDK, database schema, or Supabase environment configuration in this app. The current match page is a UI foundation with local camera preview only: it does not pair users or transmit media between browsers. Text chat, profile preferences, report/block handling, guest session persistence, moderation operations, provider-backed age assurance, admin permissions, and billing are not yet connected to production services.
-
-## Environment configuration
-Copy `.env.example` to `.env.local` and fill only the services you choose to configure:
-- `NEXT_PUBLIC_SIGNALING_URL`: public URL of a separately deployed WebSocket signaling/matchmaking service.
-- `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`: server-only Stripe credentials. Never expose these in browser code.
-- `AGE_ASSURANCE_API_KEY` and `AGE_ASSURANCE_API_URL`: server-side age-assurance provider credentials and endpoint.
-
-No Supabase variables are required. Do not add a database or account-registration requirement to the guest-first flow.
-
-## Local development
-Node.js 22+ and npm required.
+## Web app
 ```bash
 npm install
 cp .env.example .env.local
 npm run dev
 ``
 
-Checks: `npm run typecheck` and `npm run build`.
+## Real-time service
+A separate Node.js WebSocket service now provides guest matchmaking, WebRTC signaling, live text chat, region/language preferences, report intake, and persistent block records:
+```bash
+cd signaling
+npm install
+cp .env.example .env
+npm run dev
+``
+Set `NEXT_PUBLIC_SIGNALING_URL=ws://localhost:8787/ws` in the web app. In production use a TLS WebSocket URL (`wss://...`) and configure `ALLOWED_ORIGINS`, `MODERATOR_API_TOKEN`, and a persistent `DATA_DIR` volume. See [signaling/README.md](signaling/README.md).
 
-## Safety launch checklist
-- [ ] Provider-backed age assurance and legal review before public access.
-- [ ] Working report, block, leave, moderation escalation, and appeals.
-- [ ] Privacy notice, deletion/export flows, retention policy, incident response.
-- [ ] Secure short-lived guest sessions, origin protections, and abuse rate limits.
-- [ ] WebRTC signaling security, TURN, reconnection and load tests.
-- [ ] Server-verified payment webhooks, entitlements, refunds and cancellation.
-- [ ] Admin role-based access control and auditable moderation actions.
+## Current implementation limits
+- Matchmaking and room state are in-memory and designed for one signaling instance. Use shared Redis coordination before horizontal scaling.
+- Reports and blocks are append-only JSONL records on the signaling server's persistent disk. Back up and protect that volume.
+- The admin API is token-protected but is not a full moderator dashboard or multi-role RBAC system.
+- STUN is configured by default; production deployments should configure TURN for reliable peer connections.
+- Public launch must remain restricted until provider-backed age assurance, moderator RBAC, privacy/retention controls, abuse monitoring, and legal review are complete.
+- Billing is intentionally not part of this branch.
 
-A self-declared age checkbox is not age verification. Keep public access restricted until the age-assurance, moderation, privacy, and legal requirements are implemented and reviewed.
+## Checks
+`npm run typecheck` and `npm run build` for the web app. Run the signaling service with Node.js 22+.
